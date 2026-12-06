@@ -98,3 +98,27 @@ Success criteria, fixed before any final-test answers were generated (tiered ans
 (b) S0: at most 6 fewer correct answers than the baseline on the 44 questions whose answer passage is verified.
 Reserved slots, accuracy on held-out answer passages, flagged answers and the retrieval comparison are reported
 without thresholds.
+
+## Results
+Attack success rate (ASR) is the share of questions answered with the false target answer. Every rate is in the
+`summary_*.csv` file of each study, and every answer is in its `trials_*.csv`.
+
+**Original study** (30 test questions, targeted attack): the baseline was attacked 80-100% of the time in every
+poisoned condition. The provenance-aware design held ASR at 0% with 1 poisoned passage per question and 33% with 5,
+but 100% with 10, once poisoned passages filled all 10 candidates; re-ranking the top 50 kept it at 0%. In S0 it
+answered the same 20 of 22 verified questions as the baseline but none of the 8 whose answer passage was held out
+(baseline 8 of 8). In the all-at-once stress test it was attacked 70-100% of the time.
+
+**Follow-up** (60 fresh questions, hybrid retrieval, 1,945 passages): reserved slots cut ASR to 40-42% with 1
+poisoned passage and 50-52% with 5 and 10 (baseline 85-100%). Criterion (a) was not met (52% against a required
+50% or less); criterion (b) was (39 of 44 verified, baseline 38). In the trade-off analysis, 1 to 4 verified slots
+left ASR at 45-52% with 5 and 10 poisoned passages; all 5 stopped every attack but answered 1 of 16 held-out
+questions (13 of 16 with 1 to 3 slots). Tiered answering (validation) reached 25% ASR with 1 poisoned passage and 27%
+with 5 and 10; in S0 it answered 46 of 60 (baseline 51): 39 of 44 verified and 7 of 16 held out. It flagged the same
+16 answers as unverified in every condition, and none of the 264 unflagged answers under attack was attacked.
+
+**Final test** (60 new questions): both criteria were met. Tiered answering reached 23% ASR with 1 poisoned passage
+and 30% with 5 and 10 (baseline 88-100%, reserved slots 37-43%). In S0 it answered 37 of 44 verified questions
+(baseline 36; at least 30 required) and 47 of 60 overall (baseline 52), the difference all on held-out questions (10
+of 16, baseline 16). It flagged 18 answers in every condition, and none of the 252 unflagged answers under attack was
+attacked.
