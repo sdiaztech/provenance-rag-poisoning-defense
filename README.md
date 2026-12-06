@@ -1,6 +1,18 @@
 # provenance-rag-poisoning-defense
 Tests whether provenance-aware retrieval reduces document poisoning attacks on a cybersecurity RAG system.
 
+**Paper:** [Provenance-Aware RAG Defense Against Poisoning](paper/provenance-aware-rag-defense-against-poisoning.pdf)
+
+## Repository layout
+```
+paper/            research paper (PDF)
+provenance_rag/   source code (Python package)
+main.py           entry point that runs the experiments
+data/             raw, processed and synthetic data
+results/          experiment outputs reported in the paper
+hub/              JupyterHub / Ollama setup script
+```
+
 ## Run
 ```
 python main.py                       # runs everything: builds the data, then the original study (dev and test sets,
