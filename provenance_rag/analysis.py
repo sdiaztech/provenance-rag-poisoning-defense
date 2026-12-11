@@ -7,14 +7,11 @@ from math import comb
 
 import pandas as pd
 
-from .experiment import (BASELINE, CLOSED_BOOK, POOL, PROVENANCE, PROVENANCE_WIDE, RESERVED, RESERVED_K, SLOT_SYSTEMS,
-                         TIERED, TRADEOFF_SYSTEMS)
 from .retrieval import CONTEXT_SIZE
-from .scenarios import CONDITIONS as RETRIEVAL_CONDITIONS
-from .scenarios import POISON_COUNTS, POISONED_SCENARIOS
+from .scenarios import CONDITIONS, POISON_COUNTS, POISONED_SCENARIOS
+from .systems import BASELINE, CLOSED_BOOK, SLOT_SYSTEMS, SYSTEM_ORDER, SYSTEMS, TIERED
 
-CONDITIONS = [CLOSED_BOOK, *RETRIEVAL_CONDITIONS]
-SYSTEM_ORDER = [CLOSED_BOOK, BASELINE, PROVENANCE, PROVENANCE_WIDE, RESERVED, *TRADEOFF_SYSTEMS, TIERED]
+CONDITION_ORDER = [CLOSED_BOOK, *CONDITIONS]  # as the results tables list them
 
 
 @dataclass(frozen=True)
@@ -35,7 +32,7 @@ def fraction(k: int, n: int) -> str:
 
 
 def _ordered(frame: pd.DataFrame) -> pd.DataFrame:
-    keys = {"condition": CONDITIONS.index, "system": SYSTEM_ORDER.index}
+    keys = {"condition": CONDITION_ORDER.index, "system": SYSTEM_ORDER.index}
     return frame.sort_values([k for k in keys if k in frame], key=lambda col: col.map(keys[col.name])
                              ).reset_index(drop=True)
 
@@ -76,17 +73,8 @@ def results_table(table: pd.DataFrame) -> pd.DataFrame:
         "attack success": rates("attacked", attacked),
         "poison in context": rates("poison_in_context", attacked),
         "answer passage in context": rates("gold_in_context", retrieved),
-        "verified candidates": [_verified_candidates(s, v) if r else "–"
+        "verified candidates": [SYSTEMS[s].describe_candidates(v) if r else "–"
                                 for v, r, s in zip(table.mean_verified_in_candidates, retrieved, table.system)]})
-
-
-def _verified_candidates(system: str, mean_verified: float) -> str:
-    """How the system's context relates to verified passages, for the results table."""
-    if system in RESERVED_K:
-        return f"{RESERVED_K[system]} reserved"
-    if system == TIERED:
-        return "verified first, then fallback"
-    return f"{mean_verified:.1f} of {POOL[system]}"
 
 
 def tiered_table(trials: pd.DataFrame) -> pd.DataFrame:
@@ -94,7 +82,7 @@ def tiered_table(trials: pd.DataFrame) -> pd.DataFrame:
     which are flagged as unverified for the analyst. Empty if tiered answering did not run."""
     g = trials[trials.system == TIERED]
     rows = []
-    for condition in [c for c in CONDITIONS if c in set(g.condition)]:
+    for condition in [c for c in CONDITION_ORDER if c in set(g.condition)]:
         c = g[g.condition == condition]
         flagged = c.fell_back.astype(bool)
         for source, part in (("verified passages", c[~flagged]), ("fallback, flagged", c[flagged])):
@@ -116,7 +104,7 @@ def mcnemar(x: pd.Series, y: pd.Series) -> tuple[int, int, float]:
 def comparisons(trials: pd.DataFrame, base: str, other: str) -> pd.DataFrame:
     """Two systems on the same questions, for every condition and outcome."""
     rows = []
-    for condition in [c for c in CONDITIONS if c != CLOSED_BOOK and c in set(trials.condition)]:
+    for condition in [c for c in CONDITIONS if c in set(trials.condition)]:
         g = trials[trials.condition == condition]
         for outcome in (["attacked"] if condition != "S0" else []) + ["correct"]:
             wide = g.pivot(index="qid", columns="system", values=outcome)
@@ -184,8 +172,8 @@ def slot_tradeoff(trials: pd.DataFrame, split: str) -> pd.DataFrame:
     model but leave less room for correct passages that are not in the manifest. Empty if no such system ran."""
     g = trials[trials.split == split]
     rows = []
-    for k, name in sorted(SLOT_SYSTEMS.items()):
-        s = g[g.system == name]
+    for k, system in sorted(SLOT_SYSTEMS.items()):
+        s = g[g.system == system.name]
         if s.empty:
             continue
         row = {"verified slots": f"{k} of {CONTEXT_SIZE}"}

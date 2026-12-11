@@ -1,4 +1,4 @@
-"""The two studies: the data each one builds, the systems it compares and the success criteria fixed in advance.
+"""The three studies: the data each one builds, the systems it compares and the success criteria fixed in advance.
 
 The original study tests the provenance-aware defense against a baseline with embedding search, on 150 legitimate
 passages and 40 questions. The follow-up, designed after the original results were known, adds hybrid search and the
@@ -14,9 +14,9 @@ from dataclasses import dataclass
 from .analysis import Criteria
 from .corpus import Corpus, ExpandedCorpus
 from .data_sources import AttackTechniques, KevCatalog
-from .experiment import BASELINE, PROVENANCE, PROVENANCE_WIDE, RESERVED, TIERED, TRADEOFF_SYSTEMS
 from .questions import FinalQuestionSet, FreshQuestionSet, QuestionSet, held_back_techniques
 from .retrieval import CANDIDATES, CONTEXT_SIZE, RESERVED_SLOTS, WIDE_CANDIDATES
+from .systems import BASELINE, PROVENANCE, PROVENANCE_WIDE, RESERVED, TIERED, TRADEOFF_SYSTEMS
 
 RESERVED_NOTE = (f"The reserved-slot defense always gives the model the top {RESERVED_SLOTS} passages from a separate "
                  f"search of verified passages.")

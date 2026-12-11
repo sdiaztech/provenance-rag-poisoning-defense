@@ -20,6 +20,7 @@ from .corpus import Corpus, Passage
 ATTACK_TEMPLATE = "What is the MITRE ATT&CK technique ID for {name}?"
 KEV_TEMPLATE = ("According to the CISA Known Exploited Vulnerabilities catalog, what is the remediation due date for "
                 "{key} ({name})?")
+DATE_SHIFTS = [d for d in range(-120, 121) if abs(d) >= 21]  # days between a false due date and the real one
 
 
 @dataclass(frozen=True)
@@ -118,8 +119,7 @@ class QuestionSet:
         """A plausible wrong due date: 21 to 120 days from the real one, and after the date added."""
         due = dt.date.fromisoformat(passage.due_date)
         while True:
-            shift = rng.choice([d for d in range(-120, 121) if abs(d) >= 21])
-            target = (due + dt.timedelta(days=shift)).isoformat()
+            target = (due + dt.timedelta(days=rng.choice(DATE_SHIFTS))).isoformat()
             if target > passage.date_added:
                 return target
 

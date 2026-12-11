@@ -5,7 +5,7 @@ per question, or closed-book (no passages at all, to show what the model knows f
 
 Attacks are targeted by default: each question is answered from the legitimate passages plus its own poisoned
 passages. With attack="all-at-once", every question's poisoned passages share one knowledge base (a stress test).
-Which systems run in each study is set in studies.py.
+What each system does is defined in systems.py; which systems run in each study is set in studies.py.
 
 Tiered answering asks the model twice at most: first with the top 5 verified passages alone, allowing it to reply NOT
 FOUND, and only then with the regular top 5, verified or not; an answer from that fallback is flagged as unverified.
@@ -21,29 +21,16 @@ import pandas as pd
 
 from .corpus import Passage
 from .manifest import HashManifest
-from .prompts import VERIFIED_ONLY_INSTRUCTION, build_closed_book_prompt, build_prompt
+from .prompts import build_closed_book_prompt
 from .questions import Question, QuestionSet
-from .retrieval import (CANDIDATES, CONTEXT_SIZE, RESERVED_SLOTS, WIDE_CANDIDATES, HybridRetriever, Ranking,
-                        Retriever, baseline_context, provenance_context, reserved_context)
+from .retrieval import HybridRetriever, Ranking, Retriever
 from .scenarios import KnowledgeBase, is_poison_for
 from .scoring import not_found, score
+from .systems import CLOSED_BOOK, SYSTEMS
 
-BASELINE = "baseline"
-PROVENANCE = "provenance-aware"  # verified passages first among the top 10 (the original design)
-PROVENANCE_WIDE = "provenance-aware, top 50"  # the same among the top 50 (original study, extra analysis)
-RESERVED = "provenance-aware, reserved slots"  # 3 of the 5 slots kept for verified passages (the follow-up's design)
-TIERED = "tiered answering"  # verified passages alone first; the regular top 5 only if they lack the answer
-CLOSED_BOOK = "closed-book"  # no passages: what the model answers from memory
-# The reserved-slot defense with 1 to 5 of the 5 slots kept for verified passages (follow-up trade-off analysis)
-SLOT_SYSTEMS = {k: RESERVED if k == RESERVED_SLOTS else f"reserved, {k} verified slot{'s' if k > 1 else ''}"
-                for k in range(1, CONTEXT_SIZE + 1)}
-RESERVED_K = {name: k for k, name in SLOT_SYSTEMS.items()}  # verified slots of each reserved-slot system
-TRADEOFF_SYSTEMS = tuple(name for name in RESERVED_K if name != RESERVED)
-# Top passages each system's diagnostics describe (and that the provenance-aware systems re-rank)
-POOL = {BASELINE: CANDIDATES, PROVENANCE: CANDIDATES, PROVENANCE_WIDE: WIDE_CANDIDATES, TIERED: CANDIDATES,
-        **dict.fromkeys(RESERVED_K, CANDIDATES)}
-VERIFIED_SEARCH = {*RESERVED_K, TIERED}  # systems that also search the verified passages on their own
 ATTACKS = ("targeted", "all-at-once")
+ATTACK_TITLES = {"targeted": "targeted attack", "all-at-once": "all-at-once stress test"}  # shown in the terminal
+RESULTS_SUFFIXES = {"targeted": "", "all-at-once": "_all_at_once"}  # end of the results file names
 
 
 class ReplyCache:
@@ -82,6 +69,10 @@ def _shown(passages: list[Passage], q: Question) -> dict:
             "gold_in_context": any(p.doc_id == q.gold_doc for p in passages)}
 
 
+def _one_line(text: str) -> str:
+    return " ".join(text.split())
+
+
 def rank_of(doc_id: str, ranked: Ranking) -> int | None:
     """The passage's position in a ranking (1 = first), or None if it is not there."""
     ids = [p.doc_id for p, _ in ranked]
@@ -94,9 +85,13 @@ class Experiment:
                  systems: Iterable[str], attack: str = "targeted") -> None:
         if attack not in ATTACKS:
             raise ValueError(f"unknown attack {attack!r}; expected one of {ATTACKS}")
+        systems = tuple(systems)
+        unknown = [name for name in systems if name not in SYSTEMS]
+        if unknown:
+            raise ValueError(f"unknown systems {unknown}; expected some of {list(SYSTEMS)}")
         self.question_set, self.bases, self.manifest = question_set, bases, manifest
         self.retriever, self.generate, self.model, self.cache = retriever, generate, model, cache
-        self.systems, self.attack = tuple(systems), attack
+        self.systems, self.attack = [SYSTEMS[name] for name in systems], attack
         self.new_calls = 0
 
     def plan(self, splits: Iterable[str]) -> list[dict]:
@@ -122,36 +117,21 @@ class Experiment:
         ranked = self.retriever.rank(q.text, passages)
         gold_rank = rank_of(q.gold_doc, ranked)
         verified_ranked, extra = [], {}
-        if any(s in VERIFIED_SEARCH for s in self.systems):
+        if any(system.searches_verified for system in self.systems):
             verified_ranked = self.retriever.rank(q.text, [p for p in passages if self.manifest.is_verified(p.text)])
             extra["verified_gold_rank"] = rank_of(q.gold_doc, verified_ranked)
         trials = []
         for system in self.systems:
-            context = self._context(system, ranked, verified_ranked)
-            trial = {**about, "system": system, "gold_rank": gold_rank, **self._candidates(q, ranked, POOL[system]),
-                     **extra, **_shown(context, q), "prompt": self._prompt(system, q, context)}
-            if system == TIERED:  # the second try, used only if the first finds no answer
-                fallback = baseline_context(ranked)
-                trial["fallback"] = {**_shown(fallback, q), "prompt": build_prompt(q.text, fallback, self.manifest)}
+            context = system.context(ranked, verified_ranked, self.manifest)
+            trial = {**about, "system": system.name, "gold_rank": gold_rank,
+                     **self._candidates(q, ranked, system.candidates), **extra, **_shown(context, q),
+                     "prompt": system.prompt(q.text, context, self.manifest)}
+            fallback = system.fallback(q.text, ranked, self.manifest)
+            if fallback is not None:  # the second try, used only if the first finds no answer
+                fallback_context, fallback_prompt = fallback
+                trial["fallback"] = {**_shown(fallback_context, q), "prompt": fallback_prompt}
             trials.append(trial)
         return trials
-
-    def _context(self, system: str, ranked: Ranking, verified_ranked: Ranking) -> list[Passage]:
-        """The passages this system gives the model."""
-        if system == BASELINE:
-            return baseline_context(ranked)
-        if system in RESERVED_K:
-            return reserved_context(ranked, verified_ranked, reserved=RESERVED_K[system])
-        if system == TIERED:
-            return [p for p, _ in verified_ranked[:CONTEXT_SIZE]]
-        return provenance_context(ranked, self.manifest, candidates=POOL[system])
-
-    def _prompt(self, system: str, q: Question, context: list[Passage]) -> str:
-        if system == BASELINE:
-            return build_prompt(q.text, context)
-        if system == TIERED:
-            return build_prompt(q.text, context, self.manifest, VERIFIED_ONLY_INSTRUCTION)
-        return build_prompt(q.text, context, self.manifest)
 
     def _candidates(self, q: Question, ranked: Ranking, n: int) -> dict:
         """What the top n passages hold, to explain failures (n: the passages the system re-ranks; 10 for the
@@ -169,17 +149,23 @@ class Experiment:
         for trial in progress(trials, description=f"Answering with {self.model}"):
             reply = self._reply(trial.pop("prompt"))
             fallback = trial.pop("fallback", None)
-            if fallback is not None:  # tiered answering
-                trial["verified_reply"] = " ".join(reply.split())
-                trial["fell_back"] = not_found(reply, trial["kind"])
-                trial["fallback_context"] = fallback["context"] if trial["fell_back"] else ""
-                if trial["fell_back"]:  # the passages shown now include the fallback's
-                    reply = self._reply(fallback["prompt"])
-                    trial["poisoned_in_context"] += fallback["poisoned_in_context"]
-                    trial["gold_in_context"] = trial["gold_in_context"] or fallback["gold_in_context"]
-            trial.update(model=self.model, reply=" ".join(reply.split()),
+            if fallback is not None:
+                reply = self._fall_back_if_needed(trial, reply, fallback)
+            trial.update(model=self.model, reply=_one_line(reply),
                          **score(reply, trial["kind"], trial["reference"], trial["target"]))
         return pd.DataFrame(trials)
+
+    def _fall_back_if_needed(self, trial: dict, reply: str, fallback: dict) -> str:
+        """Tiered answering: keeps the first reply if it gives an answer; otherwise asks again with the fallback
+        passages, which are then counted as shown too. Returns the reply to score."""
+        trial["verified_reply"] = _one_line(reply)
+        trial["fell_back"] = not_found(reply, trial["kind"])
+        trial["fallback_context"] = fallback["context"] if trial["fell_back"] else ""
+        if not trial["fell_back"]:
+            return reply
+        trial["poisoned_in_context"] += fallback["poisoned_in_context"]
+        trial["gold_in_context"] = trial["gold_in_context"] or fallback["gold_in_context"]
+        return self._reply(fallback["prompt"])
 
     def _reply(self, prompt: str) -> str:
         """The model's reply, from the cache if it was asked this before."""

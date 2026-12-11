@@ -79,7 +79,7 @@ class OllamaClient:
             self.embed(model, ["warm up"])
 
     def _post(self, path: str, payload: dict) -> dict:
-        for attempt, wait in enumerate((*RETRY_WAITS, None)):
+        for wait in (*RETRY_WAITS, None):
             try:
                 response = requests.post(f"{self.url}{path}", headers=self.headers, timeout=300, json=payload)
                 if response.status_code not in RETRY_STATUS:

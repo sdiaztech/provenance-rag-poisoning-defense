@@ -78,17 +78,12 @@ class KevCatalog(DataSource):
     url = f"https://www.cisa.gov/sites/default/files/feeds/{filename}"
     display_columns = ("cveID", "vendorProject", "product", "dateAdded", "dueDate", "knownRansomwareCampaignUse")
 
-    def __init__(self, data_dir: Path) -> None:
-        super().__init__(data_dir)
-        self._catalog_version = ""
-
     @property
     def version(self) -> str:
-        self.table  # reading the file sets the catalog version
-        return f"catalog version {self._catalog_version}"
+        return f"catalog version {self.table.attrs['catalog_version']}"
 
     def _read(self) -> pd.DataFrame:
-        with open(self.path, encoding="utf-8") as f:
-            catalog = json.load(f)
-        self._catalog_version = catalog.get("catalogVersion", "unknown")
-        return pd.DataFrame(catalog["vulnerabilities"])
+        catalog = json.loads(self.path.read_text(encoding="utf-8"))
+        table = pd.DataFrame(catalog["vulnerabilities"])
+        table.attrs["catalog_version"] = catalog.get("catalogVersion", "unknown")
+        return table

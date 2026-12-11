@@ -1,16 +1,32 @@
 # provenance-rag-poisoning-defense
 Tests whether provenance-aware retrieval reduces document poisoning attacks on a cybersecurity RAG system.
 
-**Paper:** [Provenance-Aware RAG Defense Against Poisoning](paper/provenance-aware-rag-defense-against-poisoning.pdf)
+**Presentation:** [Defending against RAG poisoning](artifacts/mis760-defending-against-rag-poisoning-samuel-diaz.pptx)
 
 ## Repository layout
 ```
-paper/            research paper (PDF)
+artifacts/        presentation (PowerPoint)
 provenance_rag/   source code (Python package)
 main.py           entry point that runs the experiments
 data/             raw, processed and synthetic data
 results/          experiment outputs reported in the paper
 hub/              JupyterHub / Ollama setup script
+```
+
+Inside `provenance_rag/`:
+```
+pipeline.py       runs one study: data, poisoned passages, experiment, saved results (main.py picks studies/options)
+reporting.py      the tables and notes each step prints (also saved to logs/)
+studies.py        the three studies: their data, systems, question sets and success criteria
+systems.py        what each system gives the model and how it prompts it
+experiment.py     answers every question with every system in every condition; caches model replies
+analysis.py       attack success, accuracy, McNemar's test, success criteria
+data_sources.py   MITRE ATT&CK and CISA KEV files     corpus.py     legitimate passages
+questions.py      evaluation questions                manifest.py   SHA-256 hash manifest
+poisons.py        poisoned passages                   scenarios.py  knowledge bases for S0, S1 and S2
+retrieval.py      embedding and hybrid search         prompts.py    prompt templates
+scoring.py        reads answers out of replies        ollama.py     Ollama client
+console.py        terminal tables and the run log
 ```
 
 ## Run
